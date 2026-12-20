@@ -1,4 +1,4 @@
-# Glacier Mail Run — 10 drops, 240 s, land on the ice strip
+# Glacier Mail Run — 10 drops, 240 s, crosswind, ice-strip landing
 
 [![make.fun bounty](https://make.fun/badge/best-flight-game-20261220-1200.svg)](https://make.fun/bounty/best-flight-game-20261220-1200)
 [![rank](https://make.fun/badge/best-flight-game-20261220-1200/Kazutor/flight-game-20261220/rank.svg)](https://make.fun/bounty/best-flight-game-20261220-1200)
@@ -9,7 +9,8 @@ Entry for the make.fun bounty [best-flight-game-20261220-1200](https://make.fun/
 A midday alpine mail run in a red ski-plane: chase view over snowfields, a frozen
 lake, pine forest, glacier and ten named villages, with a lit five-gauge instrument
 panel (airspeed, horizon, altimeter, compass, fuel) and ALT / SPD / HDG always on
-the HUD.
+the HUD. **V2** adds a measured crosswind, an exact drop-predictor X marker, a
+combo-streak multiplier, a valley minimap and end-of-run accuracy stats.
 
 ## The sortie, quantified
 
@@ -18,6 +19,17 @@ the HUD.
 - Scoring per drop by landing distance: bullseye ≤35 m = 1,000; ≤90 m = 750;
   ≤180 m = 500; ≤320 m = 250 — plus a centre bonus up to +80. A miss can be
   re-flown; the parcel keeps its forward speed and drifts, so lead the rings.
+- **Crosswind (v2):** a fresh gust every 18 s, 3–14 kt from a named compass
+  point, shown live on the HUD (`WIND 11 kt W`). It pushes falling parcels and
+  nudges the plane; gusts follow a deterministic schedule, so the run is fair.
+- **Drop predictor (v2):** a pulsing X marks the exact landing spot of a parcel
+  dropped this instant — same drag, gravity and wind as the live physics —
+  turning green inside 35 m and labelling the predicted error in metres.
+- **Combo streak (v2):** consecutive scoring drops build a streak; each step
+  past the first adds +10% to the next drop, capped at +50% (🔥×1.5). A miss
+  resets it. The end screen reports best streak and average drop error.
+- **Valley minimap (v2):** plane, next village, delivered villages, frozen lake
+  and Ice Strip 36, always in the top-right corner.
 - Landing: 800 base + up to 700 centre + up to 500 gentle-touchdown + 4/second
   of time left. Grades S / A / B / C from total score.
 - Flight model: throttle 42–170 kt target speed, stall below 55 kt (sink +
