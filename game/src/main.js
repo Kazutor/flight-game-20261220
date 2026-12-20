@@ -1,5 +1,9 @@
-// Glacier Mail Run game loop: flight model, parcel drops, landing finale, input.
-import { TARGETS, STRIP, TIME_LIMIT, STALL_KT, OVERSPEED_KT, scoreForDistance } from './config.js';
+// Glacier Mail Run v2 game loop: flight model, crosswind gusts, combo streak,
+// parcel drops with a landing predictor, landing finale, input.
+import {
+  TARGETS, STRIP, TIME_LIMIT, STALL_KT, OVERSPEED_KT, scoreForDistance,
+  WIND_PERIOD_S, comboMultiplier, gustFor, windVector, windLabel,
+} from './config.js';
 import { peakHeightAt, angleWrap } from './world.js';
 import { render } from './render.js';
 import { FlightAudio } from './audio.js';
@@ -16,6 +20,8 @@ function freshState() {
     x: 0, z: -3250, alt: 285, heading: 0, bank: 0, pitch: 0.04,
     speed: 112, throttle: 0.62, fuel: 100, hull: 100,
     timeLeft: TIME_LIMIT, score: 0, delivered: 0, bullseyes: 0,
+    streak: 0, bestStreak: 0, dropDistances: [],
+    windKt: gustFor(1).kt, windFromDeg: gustFor(1).fromDeg, windClock: 0, gustCount: 1,
     targetIndex: 0, parcels: [], marks: [], dropCooldown: 0,
     banner: '', bannerUntil: 0, warning: '', warningClock: 0,
     endTitle: '', endLine: '', muted: false, sink: 0,
@@ -56,23 +62,29 @@ function settleParcel(parcel) {
   const band = scoreForDistance(dist);
   state.marks.push({ x: parcel.x, z: parcel.z, good: Boolean(band) });
   if (state.marks.length > 14) state.marks.shift();
+  state.dropDistances.push(Math.round(dist));
   if (!band) {
-    say(`✗ MISSED ${target.name} by ${Math.round(dist)} m — circle back!`);
+    state.streak = 0;
+    say(`✗ MISSED ${target.name} by ${Math.round(dist)} m — streak lost, circle back!`);
     audio.missed();
     return;
   }
+  state.streak += 1;
+  state.bestStreak = Math.max(state.bestStreak, state.streak);
   const centreBonus = Math.max(0, Math.round((320 - dist) / 4));
-  const gained = band.points + centreBonus;
+  const mult = comboMultiplier(state.streak);
+  const gained = Math.round((band.points + centreBonus) * mult);
   state.score += gained;
   state.delivered += 1;
   if (band.label === 'BULLSEYE') state.bullseyes += 1;
   audio.delivered(band.label === 'BULLSEYE');
   state.targetIndex += 1;
+  const comboNote = mult > 1 ? `  🔥×${mult.toFixed(1)} streak ${state.streak}` : '';
   if (state.targetIndex >= TARGETS.length) {
     state.phase = 'land';
-    say(`✓ ALL 10 DELIVERED +${gained} — LAND ON THE ICE STRIP!`);
+    say(`✓ ALL 10 DELIVERED +${gained}${comboNote} — LAND ON THE ICE STRIP!`);
   } else {
-    say(`✓ ${band.label} ${target.name} +${gained}  (${Math.round(dist)} m)`);
+    say(`✓ ${band.label} ${target.name} +${gained}  (${Math.round(dist)} m)${comboNote}`);
   }
 }
 function update(dt) {
@@ -80,6 +92,16 @@ function update(dt) {
   if (state.mode !== 'playing') { audio.setEngine(state.throttle, state.mode === 'start'); return; }
   state.timeLeft -= dt;
   state.dropCooldown = Math.max(0, state.dropCooldown - dt);
+  // crosswind gust schedule: a fresh measured gust every WIND_PERIOD_S
+  state.windClock += dt;
+  if (state.windClock >= WIND_PERIOD_S || state.gustCount === 0) {
+    state.windClock = 0;
+    state.gustCount += 1;
+    const gust = gustFor(state.gustCount);
+    state.windKt = gust.kt;
+    state.windFromDeg = gust.fromDeg;
+    if (state.gustCount > 1) say(`💨 Wind shifts: ${windLabel(state)} — parcels will drift!`);
+  }
   if (state.timeLeft <= 0) return endRun(false, '⏱ OUT OF TIME', 'The valley post office has closed for the day.');
 
   const left = keys.has('arrowleft') || keys.has('a');
@@ -107,8 +129,9 @@ function update(dt) {
   state.sink = Math.sin(state.pitch) * state.speed * 0.514 - (stalled ? 13 : 0);
   state.alt += state.sink * dt;
   const speedMs = state.speed * 0.514;
-  state.x += Math.sin(state.heading) * speedMs * dt;
-  state.z += Math.cos(state.heading) * speedMs * dt;
+  const wind = windVector(state);
+  state.x += (Math.sin(state.heading) * speedMs + wind.x * 0.35) * dt;
+  state.z += (Math.cos(state.heading) * speedMs + wind.z * 0.35) * dt;
   // soft valley walls: steer back toward the mail circuit
   const radius = Math.hypot(state.x, state.z + 200);
   if (radius > 3600) {
@@ -125,7 +148,9 @@ function update(dt) {
 
   for (const parcel of state.parcels) {
     parcel.vy -= 26 * dt;
-    parcel.vx *= (1 - dt * 0.32); parcel.vz *= (1 - dt * 0.32);
+    // drag pulls the parcel toward the wind vector, exactly as predictDrop does
+    parcel.vx += (wind.x - parcel.vx) * dt * 0.32;
+    parcel.vz += (wind.z - parcel.vz) * dt * 0.32;
     parcel.x += parcel.vx * dt; parcel.z += parcel.vz * dt; parcel.alt += parcel.vy * dt;
   }
   const landed = state.parcels.filter((p) => p.alt <= 0);
@@ -208,16 +233,23 @@ if (shot === 'cover' || shot === 'play') {
   state.targetIndex = shot === 'cover' ? 3 : 1;
   state.timeLeft = shot === 'cover' ? 176 : 198;
   state.fuel = 78;
+  state.streak = shot === 'cover' ? 3 : 2;
+  state.bestStreak = state.streak;
+  state.windKt = shot === 'cover' ? 11 : 8;
+  state.windFromDeg = shot === 'cover' ? 270 : 315;
+  state.gustCount = 4;
   if (shot === 'play') { state.alt = 185; state.bank = -0.4; state.speed = 96; state.throttle = 0.48; state.pitch = -0.06; }
   const target = TARGETS[state.targetIndex];
-  // offset approach so the rings sit beside the plane, not hidden behind it
-  state.x = target.x - 260; state.z = target.z - 760; state.heading = 0.33;
+  // offset approach so the rings and the predictor X sit beside the plane
+  state.x = target.x - 380; state.z = target.z - 680; state.heading = 0.5;
   state.parcels.push({ x: target.x - 120, z: target.z - 300, alt: 145, vx: 14, vz: 40, vy: -18 });
-  say(shot === 'cover' ? '✓ BULLSEYE +1,080!' : '✉ Parcel away — watch the rings!');
+  say(shot === 'cover' ? '✓ BULLSEYE +1,296  🔥×1.2 streak 3' : '✉ Parcel away — watch the rings!');
 }
 if (shot === 'end') {
   state.mode = 'end'; state.phase = 'won'; state.targetIndex = 10;
-  state.score = 8640; state.delivered = 10; state.bullseyes = 4;
+  state.score = 9120; state.delivered = 10; state.bullseyes = 4;
+  state.bestStreak = 6; state.dropDistances = [22, 61, 140, 28, 84, 31, 205, 47, 96, 58];
+  state.windKt = 9; state.windFromDeg = 225;
   state.timeLeft = 63; state.fuel = 31; state.hull = 92;
   state.x = 0; state.z = STRIP.z + 120; state.alt = 60; state.heading = 0; state.speed = 72; state.throttle = 0.25;
   state.endLine = 'Ice-strip landing +2,112 (centre 640, gentle 420, time 252).';
