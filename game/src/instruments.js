@@ -1,4 +1,6 @@
-// Lit instrument panel inset and the always-visible ALT / SPD / HDG HUD strip.
+// Lit instrument panel inset and the always-visible ALT / SPD / HDG HUD strip,
+// plus the v2 crosswind readout and combo-streak chip.
+import { windLabel, comboMultiplier } from './config.js';
 export function headingDegrees(state) {
   return ((Math.round(state.heading * 180 / Math.PI) % 360) + 360) % 360;
 }
@@ -82,7 +84,15 @@ export function drawHudStrip(ctx, state, targetLabel) {
   ctx.fillText(`★ ${state.score}`, 1032, 48);
   ctx.fillStyle = '#bfe3ff'; ctx.font = 'bold 14px Verdana';
   ctx.fillText(targetLabel, 30, 70);
-  ctx.textAlign = 'right';
+  // v2 chips: measured crosswind and the live combo multiplier
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#53e08a'; ctx.font = 'bold 15px Verdana';
+  ctx.fillText(`💨 ${windLabel(state)}`, 700, 70);
+  if (state.streak >= 2) {
+    ctx.fillStyle = '#ff9f43';
+    ctx.fillText(`🔥 STREAK ${state.streak} · ×${comboMultiplier(state.streak).toFixed(1)}`, 880, 70);
+  }
+  ctx.textAlign = 'right'; ctx.fillStyle = '#bfe3ff'; ctx.font = 'bold 14px Verdana';
   ctx.fillText(`DROPS ${state.delivered}/10   HULL ${Math.max(0, Math.round(state.hull))}%`, 1248, 70);
   ctx.restore();
 }
