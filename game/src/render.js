@@ -1,5 +1,6 @@
-// Chase-view renderer: midday alpine valley, frozen lake, villages, red ski-plane.
-import { STRIP, TARGETS, TITLE, SUBTITLE, gradeFor } from './config.js';
+// Chase-view renderer v2: midday alpine valley, frozen lake, villages, red
+// ski-plane, plus a drop-predictor X marker and a valley minimap.
+import { STRIP, TARGETS, TITLE, SUBTITLE, gradeFor, predictDrop } from './config.js';
 import { PEAKS, TREES, CABINS, groundColour, bearingTo, angleWrap } from './world.js';
 import { drawInstrumentPanel, drawHudStrip, headingDegrees } from './instruments.js';
 
@@ -169,6 +170,74 @@ function drawTarget(ctx, state) {
   ctx.beginPath(); ctx.roundRect(ax - tw / 2, ay + 24, tw, 32, 10); ctx.fill();
   ctx.fillStyle = '#07304f'; ctx.fillText(label, ax, ay + 47);
 }
+// The predictor: simulate a parcel dropped this instant and mark the exact
+// landing spot with a pulsing X, so wind drift is visible before release.
+function drawPredictor(ctx, state) {
+  if (state.mode !== 'playing' || state.phase !== 'drops') return;
+  const landing = predictDrop(state);
+  const p = project(state, landing.x, landing.z, 2);
+  if (!p) return;
+  const target = TARGETS[state.targetIndex];
+  const dist = target ? Math.hypot(landing.x - target.x, landing.z - target.z) : 9999;
+  const colour = dist <= 35 ? '#19c37d' : dist <= 180 ? '#ffdf5e' : '#ffffff';
+  const s = Math.max(16, Math.min(38, p.scale * 52)) * (1 + Math.sin(state.clock * 6) * 0.12);
+  ctx.lineCap = 'round';
+  for (const [stroke, width] of [['rgba(7,28,48,0.9)', 11], [colour, 6]]) {
+    ctx.strokeStyle = stroke; ctx.lineWidth = width;
+    ctx.beginPath();
+    ctx.moveTo(p.x - s, p.y - s * 0.55); ctx.lineTo(p.x + s, p.y + s * 0.55);
+    ctx.moveTo(p.x + s, p.y - s * 0.55); ctx.lineTo(p.x - s, p.y + s * 0.55);
+    ctx.stroke();
+  }
+  groundRing(ctx, state, landing.x, landing.z, 42, colour, 4);
+  ctx.font = 'bold 14px Verdana'; ctx.textAlign = 'center';
+  const label = dist <= 320 ? `✕ DROP HERE · ${Math.round(dist)} m` : '✕ predictor — lead the rings';
+  const tw = ctx.measureText(label).width + 22;
+  // label sits clear of the airframe, tied to the X by a leader line
+  const labelX = Math.min(W - tw / 2 - 16, p.x + 235);
+  const labelY = Math.max(96, Math.min(560, p.y - 118));
+  ctx.strokeStyle = colour; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(labelX - tw / 2 + 12, labelY + 26); ctx.stroke();
+  ctx.fillStyle = 'rgba(7,28,48,0.9)';
+  ctx.beginPath(); ctx.roundRect(labelX - tw / 2, labelY, tw, 26, 9); ctx.fill();
+  ctx.fillStyle = colour; ctx.fillText(label, labelX, labelY + 18);
+}
+// Valley minimap: plane, next village, delivered villages and the ice strip.
+function drawMinimap(ctx, state) {
+  if (state.mode === 'start') return;
+  const mx = 1092, my = 96, mw = 172, mh = 172;
+  const toMap = (x, z) => ({
+    x: mx + ((x + 2600) / 5200) * mw,
+    y: my + mh - ((z + 3400) / 6200) * mh,
+  });
+  ctx.save();
+  ctx.fillStyle = 'rgba(7,32,54,0.88)';
+  ctx.beginPath(); ctx.roundRect(mx, my, mw, mh, 14); ctx.fill();
+  ctx.strokeStyle = '#ffd34d'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.fillStyle = '#35b6e8';
+  const lake = toMap(950, -350);
+  ctx.beginPath(); ctx.ellipse(lake.x, lake.y, 30, 15, 0, 0, Math.PI * 2); ctx.fill();
+  const strip = toMap(STRIP.x, STRIP.z);
+  ctx.fillStyle = '#ffffff'; ctx.fillRect(strip.x - 3, strip.y - 11, 6, 22);
+  ctx.fillStyle = '#ff5147'; ctx.fillRect(strip.x - 3, strip.y - 2, 6, 4);
+  TARGETS.forEach((t, i) => {
+    const p = toMap(t.x, t.z);
+    ctx.beginPath(); ctx.arc(p.x, p.y, i === state.targetIndex && state.phase === 'drops' ? 7 : 4, 0, Math.PI * 2);
+    ctx.fillStyle = i < state.targetIndex ? '#53e08a' : i === state.targetIndex ? '#ff7a1a' : '#cdefff';
+    ctx.fill();
+    if (i === state.targetIndex && state.phase === 'drops') {
+      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.stroke();
+    }
+  });
+  const plane = toMap(state.x, state.z);
+  ctx.save();
+  ctx.translate(plane.x, plane.y); ctx.rotate(state.heading);
+  poly(ctx, [{ x: 0, y: -10 }, { x: 7, y: 8 }, { x: 0, y: 4 }, { x: -7, y: 8 }], '#e63b2e');
+  ctx.restore();
+  ctx.fillStyle = '#bfe3ff'; ctx.font = 'bold 11px Verdana'; ctx.textAlign = 'left';
+  ctx.fillText('MAP · N', mx + 10, my + 16);
+  ctx.restore();
+}
 function drawParcels(ctx, state) {
   for (const parcel of state.parcels) {
     const p = project(state, parcel.x, parcel.z, parcel.alt);
@@ -259,8 +328,8 @@ function drawStart(ctx, state) {
   ctx.fillText(SUBTITLE, W / 2, 212);
   ctx.font = '21px Verdana'; ctx.fillStyle = '#cdefff';
   ctx.fillText('Fly the red ski-plane over 10 alpine villages.', W / 2, 258);
-  ctx.fillText('Drop each mail parcel into the orange rings —', W / 2, 290);
-  ctx.fillText('centre hits pay 1,000. Then land on the ice strip.', W / 2, 322);
+  ctx.fillText('Aim with the X predictor — crosswind gusts to 14 kt', W / 2, 290);
+  ctx.fillText('push parcels off line. Streaks pay up to +50%.', W / 2, 322);
   ctx.fillStyle = '#ffffff'; ctx.font = 'bold 20px Verdana';
   ctx.fillText('← → / A D  bank      ↑ ↓ / W S  climb · dive', W / 2, 374);
   ctx.fillText('SHIFT / CTRL  throttle      SPACE / CLICK  drop parcel', W / 2, 408);
@@ -281,8 +350,10 @@ function drawEnd(ctx, state) {
   ctx.fillStyle = '#ffffff'; ctx.font = 'bold 27px Verdana';
   ctx.fillText(`SCORE  ${state.score}`, W / 2, 348);
   ctx.font = '22px Verdana'; ctx.fillStyle = '#cdefff';
-  ctx.fillText(`Parcels delivered  ${state.delivered}/10      Bullseyes  ${state.bullseyes}`, W / 2, 392);
-  ctx.fillText(`Time left  ${Math.max(0, Math.ceil(state.timeLeft))} s      Fuel  ${Math.max(0, Math.round(state.fuel))}%      Hull  ${Math.max(0, Math.round(state.hull))}%`, W / 2, 430);
+  ctx.fillText(`Parcels delivered  ${state.delivered}/10      Bullseyes  ${state.bullseyes}      Best streak  🔥${state.bestStreak || 0}`, W / 2, 392);
+  const avg = state.dropDistances && state.dropDistances.length
+    ? Math.round(state.dropDistances.reduce((a, b) => a + b, 0) / state.dropDistances.length) : 0;
+  ctx.fillText(`Avg drop error  ${avg} m      Time left  ${Math.max(0, Math.ceil(state.timeLeft))} s      Hull  ${Math.max(0, Math.round(state.hull))}%`, W / 2, 430);
   ctx.fillText(state.endLine, W / 2, 472);
   ctx.fillStyle = '#53e08a'; ctx.font = 'bold 28px Verdana';
   ctx.fillText('↻  PRESS R OR CLICK TO FLY AGAIN', W / 2, 526);
@@ -297,6 +368,8 @@ export function render(ctx, state) {
   drawTarget(ctx, state);
   drawParcels(ctx, state);
   drawSkiPlane(ctx, state);
+  drawPredictor(ctx, state);
+  drawMinimap(ctx, state);
   const target = state.phase === 'land' ? STRIP : TARGETS[state.targetIndex];
   const targetLabel = state.phase === 'won' ? 'ALL 10 DELIVERED — landed on ICE STRIP 36'
     : state.phase === 'land' ? 'FINAL: land northbound on ICE STRIP 36, under 95 kt'
