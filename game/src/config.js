@@ -1,10 +1,56 @@
-// Glacier Mail Run: quantified mission constants and the ten named drop villages.
+// Glacier Mail Run v2: quantified mission constants and the ten named drop villages.
+// v2 adds a measured crosswind, a combo streak multiplier and a drop predictor.
 export const TITLE = 'Glacier Mail Run';
-export const SUBTITLE = '10 drops  •  240 s  •  land on the ice strip';
+export const SUBTITLE = '10 drops  •  240 s  •  crosswind  •  ice-strip landing';
 export const TIME_LIMIT = 240;
 export const DROP_COUNT = 10;
 export const STALL_KT = 55;
 export const OVERSPEED_KT = 152;
+// Crosswind: a new gust every 18 s, 0–14 kt from a named compass point. It
+// pushes falling parcels (and nudges the plane), so the predictor matters.
+export const WIND_PERIOD_S = 18;
+export const WIND_MAX_KT = 14;
+export const COMPASS_POINTS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+// Combo: consecutive scoring drops build a streak; each streak step past the
+// first adds +10% to the next drop, capped at +50%. A miss resets it.
+export const COMBO_STEP = 0.10;
+export const COMBO_CAP = 0.50;
+export function comboMultiplier(streak) {
+  return 1 + Math.min(COMBO_CAP, Math.max(0, streak - 1) * COMBO_STEP);
+}
+// Deterministic gust schedule: gust n has a fixed strength/direction, so the
+// run is fair and the drop predictor below is exact, not an estimate.
+export function gustFor(n) {
+  const h1 = Math.abs(Math.sin(n * 127.1 + 311.7) * 43758.5453) % 1;
+  const h2 = Math.abs(Math.sin(n * 269.5 + 183.3) * 28001.8384) % 1;
+  return { kt: Math.round(3 + h1 * (WIND_MAX_KT - 3)), fromDeg: Math.floor(h2 * 8) * 45 };
+}
+export function windVector(s) {
+  // Wind blows FROM windFromDeg (compass), so it pushes toward fromDeg + 180.
+  const toward = (s.windFromDeg + 180) * Math.PI / 180;
+  const ms = s.windKt * 0.514;
+  return { x: Math.sin(toward) * ms, z: Math.cos(toward) * ms };
+}
+export function windLabel(s) {
+  const point = COMPASS_POINTS[Math.round(s.windFromDeg / 45) % 8];
+  return `WIND ${s.windKt} kt ${point}`;
+}
+// Simulate a parcel dropped right now (same drag, gravity and wind as the
+// live physics in main.js) and return where it lands — the X marker the
+// pilot aims with.
+export function predictDrop(s) {
+  const speedMs = s.speed * 0.514;
+  const wind = windVector(s);
+  let x = s.x, z = s.z, alt = s.alt - 6;
+  let vx = Math.sin(s.heading) * speedMs, vz = Math.cos(s.heading) * speedMs, vy = 0;
+  const dt = 1 / 30;
+  for (let i = 0; i < 30 * 12 && alt > 0; i++) {
+    vy -= 26 * dt;
+    vx += (wind.x - vx) * dt * 0.32; vz += (wind.z - vz) * dt * 0.32;
+    x += vx * dt; z += vz * dt; alt += vy * dt;
+  }
+  return { x, z };
+}
 export const STRIP = { x: 0, z: -2350, length: 760, width: 96, heading: 0, name: 'ICE STRIP 36' };
 export const TARGETS = [
   { name: 'Pinewatch', x: -780, z: -1450, colour: '#e63b2e' },
@@ -29,8 +75,8 @@ export function scoreForDistance(metres) {
 }
 export function gradeFor(score, delivered, landed) {
   if (!landed) return delivered >= 8 ? 'C' : '—';
-  if (score >= 8200) return 'S';
-  if (score >= 6800) return 'A';
-  if (score >= 5200) return 'B';
+  if (score >= 8800) return 'S';
+  if (score >= 7200) return 'A';
+  if (score >= 5400) return 'B';
   return 'C';
 }
