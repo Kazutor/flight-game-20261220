@@ -1,7 +1,9 @@
-// Glacier Mail Run v2: quantified mission constants and the ten named drop villages.
-// v2 adds a measured crosswind, a combo streak multiplier and a drop predictor.
+// Glacier Mail Run v3: quantified mission constants and the ten named drop villages.
+// v2 added a measured crosswind, a combo streak multiplier and a drop predictor.
+// v3 adds 3 priority-mail villages at double points, 6 thermal lift columns and
+// a 4-light PAPI glide-slope beside the ice strip.
 export const TITLE = 'Glacier Mail Run';
-export const SUBTITLE = '10 drops  •  240 s  •  crosswind  •  ice-strip landing';
+export const SUBTITLE = '10 drops  •  3 priority ×2  •  6 thermals  •  240 s';
 export const TIME_LIMIT = 240;
 export const DROP_COUNT = 10;
 export const STALL_KT = 55;
@@ -52,6 +54,38 @@ export function predictDrop(s) {
   return { x, z };
 }
 export const STRIP = { x: 0, z: -2350, length: 760, width: 96, heading: 0, name: 'ICE STRIP 36' };
+// Priority mail (v3): drops 3, 6 and 9 carry a gold parcel worth double
+// points — same rings, same wind, twice the reward for the same accuracy.
+export const PRIORITY_INDICES = [2, 5, 8];
+export const PRIORITY_MULTIPLIER = 2;
+export function isPriority(index) { return PRIORITY_INDICES.includes(index); }
+// Thermals (v3): six rising-air columns over the lake and sunlit slopes.
+// Inside 180 m and below 420 m the column lifts the ski-plane at +5 m/s,
+// so a pilot can climb for free and save fuel for the landing.
+export const THERMALS = [
+  { x: 950, z: -350 }, { x: -1100, z: -1050 }, { x: 1750, z: 900 },
+  { x: -1750, z: 1250 }, { x: 250, z: 2150 }, { x: -350, z: -2150 },
+];
+export const THERMAL_RADIUS_M = 180;
+export const THERMAL_CEILING_M = 420;
+export const THERMAL_LIFT_MS = 5;
+export function thermalLiftAt(x, z, alt) {
+  if (alt > THERMAL_CEILING_M) return 0;
+  for (const t of THERMALS) {
+    if (Math.hypot(x - t.x, z - t.z) < THERMAL_RADIUS_M) return THERMAL_LIFT_MS;
+  }
+  return 0;
+}
+// PAPI glide-slope (v3): four lights beside the strip threshold. Each light
+// is white when the plane is above its glide angle, red when below, so
+// 2 white + 2 red means exactly on the 3-degree approach path.
+export const PAPI_ANGLES_DEG = [2.5, 2.83, 3.17, 3.5];
+export function papiLights(s) {
+  const thresholdZ = STRIP.z - STRIP.length / 2 + 130;
+  const dist = Math.max(60, thresholdZ - s.z);
+  const angleDeg = Math.atan2(Math.max(0, s.alt - 4), dist) * 180 / Math.PI;
+  return PAPI_ANGLES_DEG.map((a) => angleDeg >= a);
+}
 export const TARGETS = [
   { name: 'Pinewatch', x: -780, z: -1450, colour: '#e63b2e' },
   { name: 'Lakeholm', x: 820, z: -1050, colour: '#1677c8' },
@@ -75,8 +109,8 @@ export function scoreForDistance(metres) {
 }
 export function gradeFor(score, delivered, landed) {
   if (!landed) return delivered >= 8 ? 'C' : '—';
-  if (score >= 8800) return 'S';
-  if (score >= 7200) return 'A';
-  if (score >= 5400) return 'B';
+  if (score >= 9800) return 'S';
+  if (score >= 8000) return 'A';
+  if (score >= 6000) return 'B';
   return 'C';
 }
