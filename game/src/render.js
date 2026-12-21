@@ -1,6 +1,7 @@
-// Chase-view renderer v2: midday alpine valley, frozen lake, villages, red
-// ski-plane, plus a drop-predictor X marker and a valley minimap.
-import { STRIP, TARGETS, TITLE, SUBTITLE, gradeFor, predictDrop } from './config.js';
+// Chase-view renderer v3: midday alpine valley, frozen lake, villages, red
+// ski-plane, drop-predictor X marker, valley minimap, gold priority-mail
+// rings, translucent thermal columns and PAPI glide-slope lights.
+import { STRIP, TARGETS, TITLE, SUBTITLE, gradeFor, predictDrop, THERMALS, isPriority, papiLights } from './config.js';
 import { PEAKS, TREES, CABINS, groundColour, bearingTo, angleWrap } from './world.js';
 import { drawInstrumentPanel, drawHudStrip, headingDegrees } from './instruments.js';
 
@@ -137,20 +138,41 @@ function drawTarget(ctx, state) {
       }
     }
     groundRing(ctx, state, STRIP.x, STRIP.z - hl + 130, 62 * pulse, '#ffdf5e', 7);
+    // PAPI glide-slope: 4 lights left of the threshold, white above the
+    // glide angle, red below — 2 white + 2 red is a perfect 3° approach.
+    const lights = papiLights(state);
+    lights.forEach((white, i) => {
+      const p = project(state, STRIP.x - STRIP.width / 2 - 42 - i * 26, STRIP.z - hl + 130, 7);
+      if (!p) return;
+      const r = Math.max(5, Math.min(15, p.scale * 17));
+      ctx.fillStyle = '#07304f'; ctx.beginPath(); ctx.arc(p.x, p.y, r + 3, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = white ? '#ffffff' : '#ff2e22';
+      ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.fill();
+    });
+    const papiBase = project(state, STRIP.x - STRIP.width / 2 - 80, STRIP.z - hl + 130, 46);
+    if (papiBase && state.phase === 'land') {
+      ctx.font = 'bold 15px Verdana'; ctx.textAlign = 'center';
+      const label = 'PAPI 2W+2R = on glide';
+      const tw = ctx.measureText(label).width + 22;
+      ctx.fillStyle = 'rgba(7,28,48,0.9)';
+      ctx.beginPath(); ctx.roundRect(papiBase.x - tw / 2, papiBase.y - 15, tw, 27, 9); ctx.fill();
+      ctx.fillStyle = '#ffdf5e'; ctx.fillText(label, papiBase.x, papiBase.y + 4);
+    }
   } else {
-    groundRing(ctx, state, target.x, target.z, 320 * pulse, 'rgba(255,255,255,0.85)', 5);
-    groundRing(ctx, state, target.x, target.z, 180 * pulse, '#ff7a1a', 9);
+    const priority = isPriority(state.targetIndex);
+    groundRing(ctx, state, target.x, target.z, 320 * pulse, priority ? 'rgba(255,211,77,0.95)' : 'rgba(255,255,255,0.85)', priority ? 8 : 5);
+    groundRing(ctx, state, target.x, target.z, 180 * pulse, priority ? '#ffb400' : '#ff7a1a', 9);
     groundRing(ctx, state, target.x, target.z, 90 * pulse, '#ffdf5e', 8);
-    groundRing(ctx, state, target.x, target.z, 35, '#e63b2e', 7);
-    // beacon pillar so the village reads from far away
+    groundRing(ctx, state, target.x, target.z, 35, priority ? '#b8860b' : '#e63b2e', 7);
+    // beacon pillar so the village reads from far away (gold for priority)
     const base = project(state, target.x, target.z, 0);
     const top = project(state, target.x, target.z, 330);
     if (base && top) {
-      ctx.strokeStyle = 'rgba(255,122,26,0.55)'; ctx.lineWidth = Math.max(3, base.scale * 26);
+      ctx.strokeStyle = priority ? 'rgba(255,180,0,0.65)' : 'rgba(255,122,26,0.55)'; ctx.lineWidth = Math.max(3, base.scale * 26);
       ctx.beginPath(); ctx.moveTo(base.x, base.y); ctx.lineTo(top.x, top.y); ctx.stroke();
-      ctx.fillStyle = '#ff7a1a'; ctx.beginPath(); ctx.arc(top.x, top.y, Math.max(6, base.scale * 22), 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = priority ? '#ffb400' : '#ff7a1a'; ctx.beginPath(); ctx.arc(top.x, top.y, Math.max(6, base.scale * 22), 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = '#ffffff'; ctx.font = `bold ${Math.max(15, Math.min(30, base.scale * 52))}px Verdana`; ctx.textAlign = 'center';
-      ctx.fillText('✉', top.x, top.y + 8);
+      ctx.fillText(priority ? '★' : '✉', top.x, top.y + 8);
     }
   }
   if (state.mode !== 'playing' && state.mode !== 'paused') return;
@@ -164,11 +186,41 @@ function drawTarget(ctx, state) {
   poly(ctx, [{ x: 0, y: -30 }, { x: 19, y: 16 }, { x: 0, y: 6 }, { x: -19, y: 16 }], '#ff7a1a');
   ctx.restore();
   ctx.fillStyle = '#07304f'; ctx.font = 'bold 19px Verdana'; ctx.textAlign = 'center';
-  const label = state.phase === 'land' ? `LAND: ${STRIP.name}  ${Math.round(dist)} m` : `${state.targetIndex + 1}/10  ${target.name}  ${Math.round(dist)} m`;
+  const label = state.phase === 'land' ? `LAND: ${STRIP.name}  ${Math.round(dist)} m`
+    : `${state.targetIndex + 1}/10  ${target.name}${isPriority(state.targetIndex) ? '  ★ PRIORITY ×2' : ''}  ${Math.round(dist)} m`;
   ctx.fillStyle = 'rgba(255,255,255,0.92)';
   const tw = ctx.measureText(label).width + 30;
   ctx.beginPath(); ctx.roundRect(ax - tw / 2, ay + 24, tw, 32, 10); ctx.fill();
   ctx.fillStyle = '#07304f'; ctx.fillText(label, ax, ay + 47);
+}
+// Thermal columns: translucent rising-air pillars with climbing rings, so
+// the free +5 m/s lift reads at a glance over the lake and sunlit slopes.
+function drawThermals(ctx, state) {
+  for (const t of THERMALS) {
+    const base = project(state, t.x, t.z, 0);
+    const top = project(state, t.x, t.z, 420);
+    if (!base || !top || base.depth > 3400) continue;
+    const w = Math.max(6, base.scale * 150);
+    const grad = ctx.createLinearGradient(0, top.y, 0, base.y);
+    grad.addColorStop(0, 'rgba(255,180,84,0)');
+    grad.addColorStop(1, 'rgba(255,150,40,0.30)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(base.x - w / 2, top.y, w, base.y - top.y);
+    for (let i = 0; i < 3; i++) {
+      const frac = ((state.clock * 0.22 + i / 3) % 1);
+      const alt = 30 + frac * 360;
+      groundRing(ctx, state, t.x, t.z, 150 - frac * 55, `rgba(255,170,60,${0.75 - frac * 0.5})`, 4);
+      void alt;
+    }
+    if (base.depth < 1900) {
+      ctx.font = 'bold 14px Verdana'; ctx.textAlign = 'center';
+      const label = '♨ THERMAL +5 m/s';
+      const tw = ctx.measureText(label).width + 20;
+      ctx.fillStyle = 'rgba(7,28,48,0.88)';
+      ctx.beginPath(); ctx.roundRect(top.x - tw / 2, top.y - 16, tw, 26, 9); ctx.fill();
+      ctx.fillStyle = '#ffb054'; ctx.fillText(label, top.x, top.y + 2);
+    }
+  }
 }
 // The predictor: simulate a parcel dropped this instant and mark the exact
 // landing spot with a pulsing X, so wind drift is visible before release.
@@ -220,10 +272,15 @@ function drawMinimap(ctx, state) {
   const strip = toMap(STRIP.x, STRIP.z);
   ctx.fillStyle = '#ffffff'; ctx.fillRect(strip.x - 3, strip.y - 11, 6, 22);
   ctx.fillStyle = '#ff5147'; ctx.fillRect(strip.x - 3, strip.y - 2, 6, 4);
+  for (const t of THERMALS) {
+    const p = toMap(t.x, t.z);
+    ctx.fillStyle = 'rgba(255,150,40,0.85)';
+    ctx.beginPath(); ctx.arc(p.x, p.y, 4, 0, Math.PI * 2); ctx.fill();
+  }
   TARGETS.forEach((t, i) => {
     const p = toMap(t.x, t.z);
     ctx.beginPath(); ctx.arc(p.x, p.y, i === state.targetIndex && state.phase === 'drops' ? 7 : 4, 0, Math.PI * 2);
-    ctx.fillStyle = i < state.targetIndex ? '#53e08a' : i === state.targetIndex ? '#ff7a1a' : '#cdefff';
+    ctx.fillStyle = i < state.targetIndex ? '#53e08a' : i === state.targetIndex ? '#ff7a1a' : isPriority(i) ? '#ffd34d' : '#cdefff';
     ctx.fill();
     if (i === state.targetIndex && state.phase === 'drops') {
       ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.stroke();
@@ -328,8 +385,8 @@ function drawStart(ctx, state) {
   ctx.fillText(SUBTITLE, W / 2, 212);
   ctx.font = '21px Verdana'; ctx.fillStyle = '#cdefff';
   ctx.fillText('Fly the red ski-plane over 10 alpine villages.', W / 2, 258);
-  ctx.fillText('Aim with the X predictor — crosswind gusts to 14 kt', W / 2, 290);
-  ctx.fillText('push parcels off line. Streaks pay up to +50%.', W / 2, 322);
+  ctx.fillText('★ Gold villages carry priority mail at double points.', W / 2, 290);
+  ctx.fillText('Ride 6 thermals (+5 m/s) · gusts to 14 kt · streaks +50%.', W / 2, 322);
   ctx.fillStyle = '#ffffff'; ctx.font = 'bold 20px Verdana';
   ctx.fillText('← → / A D  bank      ↑ ↓ / W S  climb · dive', W / 2, 374);
   ctx.fillText('SHIFT / CTRL  throttle      SPACE / CLICK  drop parcel', W / 2, 408);
@@ -350,7 +407,7 @@ function drawEnd(ctx, state) {
   ctx.fillStyle = '#ffffff'; ctx.font = 'bold 27px Verdana';
   ctx.fillText(`SCORE  ${state.score}`, W / 2, 348);
   ctx.font = '22px Verdana'; ctx.fillStyle = '#cdefff';
-  ctx.fillText(`Parcels delivered  ${state.delivered}/10      Bullseyes  ${state.bullseyes}      Best streak  🔥${state.bestStreak || 0}`, W / 2, 392);
+  ctx.fillText(`Parcels  ${state.delivered}/10   ★ Priority  ${state.priorityHits || 0}/3   Bullseyes  ${state.bullseyes}   Best streak  🔥${state.bestStreak || 0}`, W / 2, 392);
   const avg = state.dropDistances && state.dropDistances.length
     ? Math.round(state.dropDistances.reduce((a, b) => a + b, 0) / state.dropDistances.length) : 0;
   ctx.fillText(`Avg drop error  ${avg} m      Time left  ${Math.max(0, Math.ceil(state.timeLeft))} s      Hull  ${Math.max(0, Math.round(state.hull))}%`, W / 2, 430);
@@ -365,6 +422,7 @@ export function render(ctx, state) {
   for (const { p } of sortedPeaks) drawPeak(ctx, state, p);
   for (const tree of TREES) drawTree(ctx, state, tree);
   for (const cabin of CABINS) drawCabin(ctx, state, cabin);
+  drawThermals(ctx, state);
   drawTarget(ctx, state);
   drawParcels(ctx, state);
   drawSkiPlane(ctx, state);
@@ -373,7 +431,7 @@ export function render(ctx, state) {
   const target = state.phase === 'land' ? STRIP : TARGETS[state.targetIndex];
   const targetLabel = state.phase === 'won' ? 'ALL 10 DELIVERED — landed on ICE STRIP 36'
     : state.phase === 'land' ? 'FINAL: land northbound on ICE STRIP 36, under 95 kt'
-    : target ? `NEXT DROP ${state.targetIndex + 1}/10: ${target.name} — SPACE to drop` : '';
+    : target ? `NEXT DROP ${state.targetIndex + 1}/10: ${target.name}${isPriority(state.targetIndex) ? ' ★ PRIORITY ×2' : ''} — SPACE to drop` : '';
   drawHudStrip(ctx, state, targetLabel);
   drawInstrumentPanel(ctx, state);
   // controls footer, small but always present
@@ -386,6 +444,14 @@ export function render(ctx, state) {
   ctx.textAlign = 'right';
   ctx.fillText('SPACE drop parcel', 1252, 683);
   ctx.fillText(state.muted ? 'M unmute' : 'M mute', 1252, 701);
+  if (state.thermalLift > 0 && state.mode === 'playing') {
+    ctx.font = 'bold 17px Verdana'; ctx.textAlign = 'center';
+    const label = '♨ THERMAL +5 m/s — free climb';
+    const tw = ctx.measureText(label).width + 30;
+    ctx.fillStyle = 'rgba(122,58,0,0.92)';
+    ctx.beginPath(); ctx.roundRect(W / 2 - tw / 2, 96, tw, 32, 11); ctx.fill();
+    ctx.fillStyle = '#ffd9a8'; ctx.fillText(label, W / 2, 118);
+  }
   if (state.warning) banner(ctx, state.warning, '#ff6b61');
   else if (state.banner && state.bannerUntil > state.clock) banner(ctx, state.banner, '#53e08a');
   if (state.mode === 'start') drawStart(ctx, state);
