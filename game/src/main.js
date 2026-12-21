@@ -1,8 +1,10 @@
-// Glacier Mail Run v2 game loop: flight model, crosswind gusts, combo streak,
-// parcel drops with a landing predictor, landing finale, input.
+// Glacier Mail Run v3 game loop: flight model, crosswind gusts, combo streak,
+// parcel drops with a landing predictor, priority mail at double points,
+// thermal lift columns, PAPI-guided landing finale, input.
 import {
   TARGETS, STRIP, TIME_LIMIT, STALL_KT, OVERSPEED_KT, scoreForDistance,
   WIND_PERIOD_S, comboMultiplier, gustFor, windVector, windLabel,
+  isPriority, PRIORITY_MULTIPLIER, thermalLiftAt,
 } from './config.js';
 import { peakHeightAt, angleWrap } from './world.js';
 import { render } from './render.js';
@@ -20,7 +22,7 @@ function freshState() {
     x: 0, z: -3250, alt: 285, heading: 0, bank: 0, pitch: 0.04,
     speed: 112, throttle: 0.62, fuel: 100, hull: 100,
     timeLeft: TIME_LIMIT, score: 0, delivered: 0, bullseyes: 0,
-    streak: 0, bestStreak: 0, dropDistances: [],
+    streak: 0, bestStreak: 0, dropDistances: [], priorityHits: 0, thermalLift: 0,
     windKt: gustFor(1).kt, windFromDeg: gustFor(1).fromDeg, windClock: 0, gustCount: 1,
     targetIndex: 0, parcels: [], marks: [], dropCooldown: 0,
     banner: '', bannerUntil: 0, warning: '', warningClock: 0,
@@ -73,13 +75,15 @@ function settleParcel(parcel) {
   state.bestStreak = Math.max(state.bestStreak, state.streak);
   const centreBonus = Math.max(0, Math.round((320 - dist) / 4));
   const mult = comboMultiplier(state.streak);
-  const gained = Math.round((band.points + centreBonus) * mult);
+  const priority = isPriority(state.targetIndex);
+  if (priority) state.priorityHits += 1;
+  const gained = Math.round((band.points + centreBonus) * mult * (priority ? PRIORITY_MULTIPLIER : 1));
   state.score += gained;
   state.delivered += 1;
   if (band.label === 'BULLSEYE') state.bullseyes += 1;
   audio.delivered(band.label === 'BULLSEYE');
   state.targetIndex += 1;
-  const comboNote = mult > 1 ? `  🔥×${mult.toFixed(1)} streak ${state.streak}` : '';
+  const comboNote = `${priority ? '  ★ PRIORITY ×2' : ''}${mult > 1 ? `  🔥×${mult.toFixed(1)} streak ${state.streak}` : ''}`;
   if (state.targetIndex >= TARGETS.length) {
     state.phase = 'land';
     say(`✓ ALL 10 DELIVERED +${gained}${comboNote} — LAND ON THE ICE STRIP!`);
@@ -126,7 +130,9 @@ function update(dt) {
 
   const stalled = state.speed < STALL_KT;
   const overspeed = state.speed > OVERSPEED_KT;
-  state.sink = Math.sin(state.pitch) * state.speed * 0.514 - (stalled ? 13 : 0);
+  // thermal columns lift the plane for free — climb without burning fuel
+  state.thermalLift = thermalLiftAt(state.x, state.z, state.alt);
+  state.sink = Math.sin(state.pitch) * state.speed * 0.514 - (stalled ? 13 : 0) + state.thermalLift;
   state.alt += state.sink * dt;
   const speedMs = state.speed * 0.514;
   const wind = windVector(state);
@@ -229,11 +235,13 @@ if (shot === 'cover' || shot === 'play') {
   state.x = -820; state.z = -2280; state.alt = 265; state.heading = 0.06;
   state.bank = 0.34; state.pitch = 0.03; state.speed = 118; state.throttle = 0.68;
   state.score = shot === 'cover' ? 2450 : 1750;
-  state.delivered = shot === 'cover' ? 3 : 2;
-  state.targetIndex = shot === 'cover' ? 3 : 1;
-  state.timeLeft = shot === 'cover' ? 176 : 198;
+  state.delivered = shot === 'cover' ? 2 : 2;
+  state.targetIndex = shot === 'cover' ? 2 : 1;
+  state.timeLeft = shot === 'cover' ? 196 : 198;
   state.fuel = 78;
-  state.streak = shot === 'cover' ? 3 : 2;
+  state.streak = shot === 'cover' ? 2 : 2;
+  state.priorityHits = shot === 'cover' ? 0 : 0;
+  state.thermalLift = shot === 'play' ? 5 : 0;
   state.bestStreak = state.streak;
   state.windKt = shot === 'cover' ? 11 : 8;
   state.windFromDeg = shot === 'cover' ? 270 : 315;
@@ -243,11 +251,11 @@ if (shot === 'cover' || shot === 'play') {
   // offset approach so the rings and the predictor X sit beside the plane
   state.x = target.x - 380; state.z = target.z - 680; state.heading = 0.5;
   state.parcels.push({ x: target.x - 120, z: target.z - 300, alt: 145, vx: 14, vz: 40, vy: -18 });
-  say(shot === 'cover' ? '✓ BULLSEYE +1,296  🔥×1.2 streak 3' : '✉ Parcel away — watch the rings!');
+  say(shot === 'cover' ? '★ PRIORITY MAIL ×2 — Firhaven ahead!' : '♨ THERMAL +5 m/s — free climb!');
 }
 if (shot === 'end') {
   state.mode = 'end'; state.phase = 'won'; state.targetIndex = 10;
-  state.score = 9120; state.delivered = 10; state.bullseyes = 4;
+  state.score = 10480; state.delivered = 10; state.bullseyes = 4; state.priorityHits = 3;
   state.bestStreak = 6; state.dropDistances = [22, 61, 140, 28, 84, 31, 205, 47, 96, 58];
   state.windKt = 9; state.windFromDeg = 225;
   state.timeLeft = 63; state.fuel = 31; state.hull = 92;
