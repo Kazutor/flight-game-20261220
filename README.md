@@ -1,4 +1,4 @@
-# Glacier Mail Run — 10 drops, 240 s, crosswind, ice-strip landing
+# Glacier Mail Run — 10 drops, 3 priority ×2, 6 thermals, 240 s
 
 [![make.fun bounty](https://make.fun/badge/best-flight-game-20261220-1200.svg)](https://make.fun/bounty/best-flight-game-20261220-1200)
 [![rank](https://make.fun/badge/best-flight-game-20261220-1200/Kazutor/flight-game-20261220/rank.svg)](https://make.fun/bounty/best-flight-game-20261220-1200)
@@ -11,6 +11,8 @@ lake, pine forest, glacier and ten named villages, with a lit five-gauge instrum
 panel (airspeed, horizon, altimeter, compass, fuel) and ALT / SPD / HDG always on
 the HUD. **V2** adds a measured crosswind, an exact drop-predictor X marker, a
 combo-streak multiplier, a valley minimap and end-of-run accuracy stats.
+**V3** adds priority mail at double points, thermal lift columns and a PAPI
+glide-slope for the landing.
 
 ## The sortie, quantified
 
@@ -30,8 +32,17 @@ combo-streak multiplier, a valley minimap and end-of-run accuracy stats.
   resets it. The end screen reports best streak and average drop error.
 - **Valley minimap (v2):** plane, next village, delivered villages, frozen lake
   and Ice Strip 36, always in the top-right corner.
+- **Priority mail (v3):** drops 3, 6 and 9 (Firhaven, Aurora Cabins, Summit
+  Relay) carry a gold ★ parcel worth **double points** — gold rings, gold
+  beacon, gold minimap dot. The end screen counts priority hits out of 3.
+- **Thermals (v3):** six rising-air columns over the lake and sunlit slopes;
+  inside 180 m and below 420 m they lift the ski-plane at **+5 m/s** for free,
+  with a HUD chip while riding one — climb without burning fuel.
+- **PAPI glide-slope (v3):** four lights beside the strip threshold, white
+  above their glide angle and red below; 2 white + 2 red means exactly on
+  the 3° approach path.
 - Landing: 800 base + up to 700 centre + up to 500 gentle-touchdown + 4/second
-  of time left. Grades S / A / B / C from total score.
+  of time left. Grades S (≥9,800) / A / B / C from total score.
 - Flight model: throttle 42–170 kt target speed, stall below 55 kt (sink +
   warning), overspeed damage above 152 kt, fuel burn by throttle, peak strikes
   cost hull, too-fast strip arrivals bounce for a go-around.
